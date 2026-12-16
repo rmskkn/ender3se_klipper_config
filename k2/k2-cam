@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Open the K2 camera stream in a Chromium app window.
+# Usage: k2-cam [printer-ip]   (default 192.168.50.40)
+set -euo pipefail
+
+ip=${1:-192.168.50.40}
+page="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/k2-cam.html"
+
+# Separate profile: the mDNS flag only takes effect in a fresh browser process.
+exec chromium \
+    --user-data-dir="$HOME/.cache/k2-cam-chromium" \
+    --disable-features=WebRtcHideLocalIpsWithMdns \
+    --no-first-run \
+    --app="file://$page?ip=$ip"

@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>K2 camera</title>
+<style>body{margin:0;background:#000;color:#ccc;font:14px sans-serif;overflow:hidden}video{width:100vw;height:100vh;object-fit:contain}#s{position:fixed;top:4px;left:6px}</style>
+</head>
+<body>
+<div id="s">connecting...</div>
+<video id="v" autoplay muted playsinline></video>
+<script>
+// Live view from the K2's LAN WebRTC service (webrtc_local on port 8000, no cloud token).
+// Needs a browser started with --disable-features=WebRtcHideLocalIpsWithMdns:
+// the printer cannot resolve Chrome's .local mDNS candidates and never finishes ICE.
+// Open as k2-cam.html?ip=<printer ip>; k2-cam does this for you.
+const ip = new URLSearchParams(location.search).get('ip') || '192.168.50.40';
+const s = document.getElementById('s');
+const pc = new RTCPeerConnection({iceServers: []});
+const tr = pc.addTransceiver('video', {direction: 'sendrecv'});
+tr.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/H264'));
+pc.ontrack = e => { document.getElementById('v').srcObject = e.streams[0] || new MediaStream([e.track]); };
+pc.onconnectionstatechange = () => {
+  s.textContent = pc.connectionState === 'connected' ? '' : pc.connectionState;
+};
+
+(async () => {
+  await pc.setLocalDescription(await pc.createOffer());
+  // printer wants the full offer, not trickled candidates
+  await new Promise(r => {
+    if (pc.iceGatheringState === 'complete') return r();
+    pc.onicecandidate = e => { if (!e.candidate) r(); };
+  });
+  if (/\.local /.test(pc.localDescription.sdp))
+    s.textContent = 'mDNS candidates: restart browser with --disable-features=WebRtcHideLocalIpsWithMdns';
+  const body = btoa(JSON.stringify({type: 'offer', sdp: pc.localDescription.sdp}));
+  const res = await fetch(`http://${ip}:8000/call/webrtc_local`, {method: 'POST', headers: {'Content-Type': 'plain/text'}, body});
+  await pc.setRemoteDescription(JSON.parse(atob(await res.text())));
+})().catch(e => { s.textContent = 'error: ' + e; });
+</script>
+</body>
+</html>
